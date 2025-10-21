@@ -16,7 +16,7 @@ REGION = "europe-west4"
 DISPLAY_NAME = "maanim_gap_corpus"
 SERVICE_ACCOUNT_JSON = "rag-service-account-key.json"
 FILES_PATH = "files/"
-FILE_NAME = "maanim_desc"# "maanim"
+FILE_NAME = "maanim_tosafti1"# "maanim"
 BUCKET_NAME = "gap-maanim-bucket"
 credentials = service_account.Credentials.from_service_account_file(
     SERVICE_ACCOUNT_JSON
@@ -83,14 +83,14 @@ def create_rag_corpus(gcs_path):
 
     return rag_corpus.name
 
-def query_rag(state: GraphState) -> GraphState:
+def query_rag(search_query, top_k, distance) -> object:
     
-    search_query = state["search_query"]
     print(f"start query_rag for {search_query}")
-    corpus_name="projects/220128409398/locations/europe-west4/ragCorpora/5685794529555251200"
+    # corpus_name="projects/220128409398/locations/europe-west4/ragCorpora/5685794529555251200"
+    corpus_name="projects/220128409398/locations/europe-west4/ragCorpora/5148740273991319552"
     rag_retrieval_config = rag.RagRetrievalConfig(
-        top_k=25,
-        filter=rag.Filter(vector_distance_threshold=0.9),
+        top_k=top_k,
+        filter=rag.Filter(vector_distance_threshold=distance),
     )
     print("after config")
     response = rag.retrieval_query(
@@ -103,8 +103,22 @@ def query_rag(state: GraphState) -> GraphState:
     print(response)
     texts = [ctx.text for ctx in response.contexts.contexts]
     print(texts)
+    return texts
+
+def query_rag_advanced_search(state: GraphState) -> GraphState:
+    print("query_rag_advanced_search")
+    search_query = state["search_query"]
+    texts = query_rag(search_query, 25, 0.9)
     state["retrieved_docs"]=texts
     return state
+
+def query_rag_specific_search(state: GraphState) -> GraphState:
+    print("query_rag_specific_search")
+    search_query = state["search_query"]
+    texts = query_rag(search_query, 5, 0.6)
+    state["retrieved_docs"]=texts
+    return state
+
 
 def create_rag() -> str:
     jsonl_file = f"{FILES_PATH}{FILE_NAME}.jsonl" #create_jsonl_file()
@@ -112,7 +126,7 @@ def create_rag() -> str:
     corpus_name = create_rag_corpus(gcs_path)
  
 if __name__ == "__main__":
-    # create_rag()
-    state = {"search_query":"תרבות יהודית"}
-    res = query_rag(state)
+    create_rag()
+    # state = {"search_query":"תרבות יהודית"}
+    # res = query_rag(state)
 

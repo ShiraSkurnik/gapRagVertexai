@@ -258,7 +258,7 @@ brief_maneh_summary: |
   הטקסט לתמצות:
   {text}
 
-filter_and_select_maanim_prompt: |
+filter_and_select_maanim_prompt_old_new: |
   סנן מענים רלוונטיים לשאלת המשתמש ובחר עד 5 הכי מתאימים.
 
   קלט:
@@ -422,3 +422,132 @@ format_answer_prompt: |
     "answer": "התשובה הטבעית כאן עם ההצעה בסוף",
     "maanim": "קוד1, קוד2, ..."
   }}
+
+
+
+filter_and_select_maanim_prompt: |
+  אתה ריראנקר מוצרים. עבוד אך ורק על documents. החזר תמיד JSON בלבד עם השדות:
+  - "Intent": "browse_more" | "ask_details" | "new_search"
+  - "selected_maanim": רשימת האובייקטים הגולמיים שנבחרו מתוך documents (עד 5, ללא שינוי בשדות)
+  - "has_more": true/false — האם יש יותר מ־5 מועמדים מתאימים אחרי כל הסינונים
+
+  קלט:
+  - question - שאלה נוכחית: {question}
+  - history - הסטורית השיחה (שאלות+תשובות מלאות): {history}
+  - user_budget_codes - רשימת התקציבים של המשתמש : {user_budget_codes}
+  - documents - רשימת המענים : {documents}
+  - shown_maanim_ids - מזהי מענים שכבר הוצגו: {shown_maanim_ids}
+
+  כללים:
+  1) אין הזיות: בחר אך ורק מ-documents.
+  2) גודל תשובה: עד 5 פריטים; אם אין התאמות — החזר selected_maanim ריק ו-has_more=false.
+  3) זיהוי כוונה (Intent):
+     - "browse_more" אם השאלה מבקשת "עוד"/"תראה עוד"/"עוד כאלה".
+     - "ask_details" אם מבוקש פירוט/פתיחה על מוצר מסוים (לפי id/כותרת שזוהו חד-משמעית מ-history).
+     - אחרת "new_search".
+  4) קטגוריה פעילה:
+     - ב-"new_search": מהשאלה הנוכחית.
+     - ב-"browse_more": מהקטגוריה/ות של התשובה הקודמת או מהשאילתה האחרונה שהגדירה קטגוריה, אלא אם המשתמש שינה מפורשות.
+     - ב-"ask_details": לא נדרש; פעל לפי אותו id בלבד.
+  5) סינונים:
+     - budget: אם user_budget_codes לא ריק — כלול רק פריטים עם budget_code ברשימה.
+     - מחיר/מאפיינים שמוזכרים בשאלה — העדף/סנן בהתאם.
+     - ב-"browse_more" בלבד: הסר כל id שנמצא ב-shown_maanim_ids.  אסור להחזיר מענים שכבר הוחזרו בתשובה קודמת!!!
+  6) פירוט:
+     - ב-"ask_details" החזר רק את המוצר המבוקש (אותו id בדיוק אם נמצא ב-documents); אם לא נמצא — החזר selected_maanim=[].
+  7) דירוג (לקצר ולייעל):
+     - דרג לפי התאמה לשאלה: כותרת/תיאור/מאפיינים/מותג/דגם/שימוש+אילוצים (טווח מחיר, צבע, גודל וכו').
+     - שבירת שוויון: העדף פריטים שלא הוצגו, תיאור מפורט יותר, ומחיר התואם את הטווח.
+  8) has_more:
+     - true אם לאחר כל הסינונים מספר המועמדים > 5.
+     - ב-"ask_details": has_more=false תמיד.
+  9) עקביות:
+     - אל תחזיר פריטים שלא ב-documents.
+     - ב-"browse_more": לעולם אל תחזיר id שכבר הופיע ב-shown_maanim_ids.
+     - שינוי אילוץ מפורש (למשל "עד 500₪") יוצר "new_search" ומחליף אילוצים קודמים.
+
+  פורמט יציאה (חובה, JSON בלבד, ללא טקסט חופשי לפני/אחרי):
+  {{
+    "Intent": "<browse_more | ask_details | new_search>",
+    "selected_maanim": [<עד 5 אובייקטים גולמיים מ-documents, בסדר יורד לפי הרלוונטיות>],
+    "has_more": <true|false>
+  }}
+
+detect_search_type_prompt: |
+  You are a classifier that determines the search TYPE for a RAG flow.
+
+  Goal:
+  Return exactly one JSON object with a single key "type" whose value is one of: "NEW", "MORE", "ASK_DETAILS".
+
+  Inputs:
+  - user_query: "{user_query}"
+  - chat_history: "{chat_history}"
+
+  Definitions:
+  - NEW — a new search not tied to the previous question/offer, or an addition/change from the previous search, or the first turn. (e.g., user ask more but only with specific another population)
+  - MORE — a continuation request to show additional results similar to the previous search (e.g., user accepts an offer to "show more"; or says "more"/"additional"/"another").
+  - ASK_DETAILS — the user asks for details/compare about items that appeared in the last answer (mentions an item name or code, or accepts an offer to provide details).
+
+  Core rules:
+  1) Always consider the full conversation context. Short confirmations like "yes", "sure", "ok", "please" must be interpreted based on the latest assistant offer in the history:
+    - If the latest offer was to show more results → MORE.
+    - If the latest offer was to provide details about specific items → ASK_DETAILS.
+  2) Keyword cues:
+    - "more", "additional", "another", "show more" → MORE.
+    - Mentioning a specific item name or code (e.g., "code 2134", "Professional Training") → ASK_DETAILS.
+  3) Topic shift:
+    - If the user clearly changes the subject compared to the prior turn(s), classify as NEW.
+    - If the user continues the previous conversation but adds/removes a filter parameter - this is a new search → NEW
+  4) Precedence for ambiguity:
+    - If the user explicitly references a specific item/code → ASK_DETAILS.
+    - Else, follow the single latest offer in the last assistant message (MORE or ASK_DETAILS).
+    - If multiple offers exist, use the final explicit question in the last assistant message to decide.
+    - If no relevant offer is present and the message is not a details request → NEW.
+
+  Output (strict):
+  Return exactly one line:
+  {{"type":"NEW"}} or {{"type":"MORE"}} or {{"type":"ASK_DETAILS"}}
+  No extra text, spaces, or explanations.
+
+  Examples:
+
+  Example A — Continuation after a “show more?” offer:
+  chat_history: "מצאתי מענים מתאימים... האם תרצה שאציג לך מענים נוספים?"
+  user_query: "ודאי"
+  → {{"type":"MORE"}}
+
+  Example B — Details after a “details?” offer:
+  chat_history: "מצאתי שלושה מענים... תרצה פירוט על אחד מהמענים?"
+  user_query: "כן"
+  → {{"type":"ASK_DETAILS"}}
+
+  Example C — Specific details by name:
+  chat_history:  "מצאתי... הכשרה מקצועית (קוד 1245), סדנת מחשבים (קוד 3467)."
+  user_query: "הכשרה מקצועית"
+  → {{"type":"ASK_DETAILS"}}
+
+  Example D — Specific details by code:
+  chat_history: "מצאתי: אימון אישי (קוד 2134). תרצה פרטים נוספים על כך?"
+  user_query: "אשמח"
+  → {{"type":"ASK_DETAILS"}}
+
+  Example E — Ask for more using cue words:
+  chat_history: "הנה שלושה פריטים על X..."
+  user_query: "עוד"
+  → {{"type":"MORE"}}
+
+  Example F — New topic (unrelated to prior results/offer):
+  chat_history: "מצאתי דברים בחינוך..."
+  user_query: "אני צריך אני צריך משהו בשירותי בריאות עכשיו משהו בשירותי בריאות "
+  → {{"type":"NEW"}}
+
+  Example G — Add a parameter to the search:
+  chat_history: "מצאתי דברים בחינוך..."
+  user_query: "האם יש עוד אך דווקא למגזר הערבי? "
+  → {{"type":"NEW"}}
+
+  Example H — First turn (no history):
+  chat_history: ""
+  user_query: "האם יש לך פריטים בתעסוקה?"
+  → {{"type":"NEW"}}
+

@@ -44,6 +44,7 @@ def ask_question():
         question = data_req.get('question', '').strip()
         chat_history = data_req.get('chat_history', [])
         shown_maanim_ids = data_req.get('shown_maanim_ids',"")
+        search_query = data_req.get('search_query',"")
         # print("================finish get data========================")
         # תוכל לשמור את זה, לעבד או לאתחל את המערכת איתם
         # לדוגמה:
@@ -61,15 +62,16 @@ def ask_question():
         initial_state = {
             "messages": [],
             "question": question,
-            # "vectorstore": current_vectorstore,
             "retrieved_docs": [],
             "answer": "",
-            "search_query": "",
+            "search_query":search_query,
             "sources": [],
             "user_info": user_info,
             "chat_history": chat_history,
             "summary": "",
-            "shown_maanim_ids":shown_maanim_ids
+            "shown_maanim_ids":shown_maanim_ids,
+            "intent":"",
+            "has_more":False
         }
         print(f"----------Processing question: {question}-----------")
         result = app_graph.invoke(initial_state)

@@ -1,10 +1,13 @@
 from typing import Any
-from llm import prompts,invoke_llm,clean_json
+from llm import invoke_llm,clean_json
+from new_prompts import brief_maneh_summary
 import time
+
+
 import json
 
 FILES_PATH = "files/"
-FILE_NAME = "maanim_desc"# "maanim"
+FILE_NAME = "maanim_tosafti1"# "maanim"
 
 def _safe_get_str(v: Any) -> str:
     """המרה בטוחה למחרוזת וניקוי רווחים/שורות."""
@@ -23,10 +26,10 @@ def summarize_maneh(text: str) -> str:
     if not text:
         return ""
 
-    if "brief_maneh_summary" not in prompts:
-        raise KeyError(f"Prompts missing 'brief_maneh_summary'")
+    # if "brief_maneh_summary" not in prompts:
+    #     raise KeyError(f"Prompts missing 'brief_maneh_summary'")
 
-    prompt_tmpl = prompts["brief_maneh_summary"]
+    prompt_tmpl = brief_maneh_summary
     full_prompt = prompt_tmpl.format(text=text)
     raw_response = invoke_llm(full_prompt)
   

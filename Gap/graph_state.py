@@ -6,7 +6,6 @@ class GraphState(TypedDict):
     question: str
     message_type: str  # "general_msg" or "search_item"
     search_query: str
-    # vectorstore: object
     retrieved_docs: object
     answer: str
     user_info: str
@@ -14,3 +13,5 @@ class GraphState(TypedDict):
     summary: str  # תמצית של השאלה והתשובה הנוכחית
     selected_maanim: object
     shown_maanim_ids: str # מענים שחזרו בתשובות קודמות 
+    intent: str
+    has_more:bool

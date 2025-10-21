@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from google.auth import default
 from google.cloud import aiplatform
 from google.oauth2 import service_account
+from new_prompts import simple_rag_prompt, simple_simple_prompt, simple_chat_prompt, first_prompt, classify_prompt, detect_search_type_prompt, rag_query_new_search_prompt, rag_query_details_search_prompt, filter_and_select_maanim_prompt, format_answer_prompt,format_answer_details_search_prompt
 
 import os
 
@@ -14,13 +15,13 @@ load_dotenv()
 os.environ["http_proxy"] = "http://10.20.14.35:8080"
 os.environ["https_proxy"] = "http://10.20.14.35:8080"
 
-# טוענים את קובץ ה-YAML
-def load_prompts():
-    file_path = "prompts.yaml"
-    with open(file_path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+# # טוענים את קובץ ה-YAML
+# def load_prompts():
+#     file_path = "prompts.yaml"
+#     with open(file_path, "r", encoding="utf-8") as f:
+#         return yaml.safe_load(f)
 
-prompts = load_prompts()
+# prompts = load_prompts()
 
 PROJECT_ID = "ai-gap-470906"
 REGION = "europe-west4"
@@ -39,7 +40,13 @@ aiplatform.init(
 # פונקציה כללית לפנייה ל-LLM
 def invoke_llm(prompt):
     try:
-        model = GenerativeModel("gemini-2.5-flash-lite", generation_config={"response_mime_type": "application/json"})
+        model = GenerativeModel(
+            "gemini-2.5-flash-lite", 
+            generation_config={
+                "response_mime_type": "application/json",
+                "temperature": 0.1,
+                "top_p":0.8
+            })
         response = model.generate_content(prompt)
         print("תגובה התקבלה")
         print(response.text)
@@ -51,11 +58,38 @@ def invoke_llm(prompt):
 def clean_json(str_data):
     return str_data.replace("json","").replace("```","")
 
+def first(state: GraphState) -> GraphState:
+    question = state["question"]
+    history = get_history_context(state)
+    prompt = simple_chat_prompt #simple_simple_prompt  #simple_chat_prompt
+    full_prompt = prompt.format(q=question,h=history)
+    print("full_prompt")
+    print(full_prompt)
+    response = invoke_llm(full_prompt)
+    res = json.loads(response)
+    r = res.get("response")
+    print(r)
+    return {**state, "answer": r,"summary": f"question:{question}, answer: {r}"}
+
+def second (state: GraphState) -> GraphState:
+    question = state["question"]
+    history = get_history_context(state)
+    prompt = simple_rag_prompt 
+    last_query = state["search_query"]
+    full_prompt = prompt.format(q=question,h=history,last_query=last_query)
+    print("full_prompt")
+    print(full_prompt)
+    response = invoke_llm(full_prompt)
+    res = json.loads(response)
+    
+    print(res)
+    return {**state, "search_query": res}
+
 def classify_message(state: GraphState) -> GraphState:
     """Classify the incoming message"""
     question = state["question"]
     history = get_history_context(state)
-    prompt = prompts["classify_prompt"]
+    prompt = classify_prompt
 
     full_prompt = prompt.format(question=question,history=history)
     response = invoke_llm(full_prompt)
@@ -77,13 +111,13 @@ def get_history_context(state: GraphState) -> str:
     history_context = ""
     if chat_history:
         history_context = "היסטוריית השיחה:\n" + "\n".join([
-            f"- {item}" for item in chat_history[-3:]  # רק 3 הרשומות האחרונות
+            f"- {item}" for item in chat_history[-5:]  # רק 3 הרשומות האחרונות
         ]) + "\n\n"
     return history_context
 
-def process_user_query(state: GraphState) -> GraphState:
-    """Process user query and generate a search query"""
-
+def process_user_query_new_search(state: GraphState) -> GraphState:
+    """Process user query and generate a search rag query"""
+    prompt = rag_query_new_search_prompt
     budgets = state["user_info"]
     user_query = state["question"]
     chat_history = get_history_context(state)
@@ -94,34 +128,22 @@ def process_user_query(state: GraphState) -> GraphState:
         if x.get("taktzivKavua") is True
     ]
 
-    prompt = prompts["rag_query_prompt"]
     full_prompt = prompt.format(user_query=user_query,chat_history=chat_history,budgets_map=budgets_map,user_fixed_budgets=user_fixed_budgets)
     rag_query = invoke_llm(full_prompt)
-    print(f"Processing user query: {rag_query}")
+    print(f"Processing user query @@@new@@@: {rag_query}")
     return {**state, "search_query": rag_query} 
 
-def generate_answer(state: GraphState) -> GraphState:
-    """Generate answer using retrieved documents"""
-    question = state["question"]
-    print(f"Generating answer for question: {question}")
-    history_context = get_history_context(state)
-    #TODO: add it when the rag work,and delete the next
-    documents = state["retrieved_docs"]
-    # with open("files/maanim.json", 'r', encoding='utf-8') as f:
-    #     documents = json.load(f)
-    budgets = state["user_info"]
-    budgets_map = [{"code": x.get("code"), "teur": x.get("teur")} for x in budgets]
-    user_fixed_budgets = [
-        {"code": x.get("code"), "teur": x.get("teur")}
-        for x in budgets
-        if x.get("taktzivKavua") is True
-    ]
-
-    prompt = prompts["generate_answer_prompt"]
-    full_prompt = prompt.format(question=question,context=documents,user_info=budgets_map,history_context=history_context,fixed_user_budgets=user_fixed_budgets)
-    answer = invoke_llm(full_prompt)
-    return {**state, "answer": answer}
-
+def process_user_query_details_search(state: GraphState) -> GraphState:
+    """Process user query and generate a search rag query"""
+    prompt = rag_query_details_search_prompt
+    user_query = state["question"]
+    chat_history = get_history_context(state)
+    shown_maanim_ids = state["shown_maanim_ids"]
+    full_prompt = prompt.format(user_query=user_query,chat_history=chat_history,shown_maanim_ids=shown_maanim_ids)
+    rag_query = invoke_llm(full_prompt)
+    print(f"Processing user query @@more@@: {rag_query}")
+    return {**state, "search_query": rag_query} 
+    
 
 def filter_relevant_maanim(state: GraphState) -> GraphState:
     """שלב 1: סינון מענים רלוונטיים לפי תקציבי המשתמש"""
@@ -130,7 +152,7 @@ def filter_relevant_maanim(state: GraphState) -> GraphState:
     # user_budget_codes = [x.get("code") for x in user_budgets]
     user_budget_codes = [{"code": x.get("code"), "teur": x.get("teur")} for x in user_budgets]
     history = get_history_context(state)
-    prompt = prompts["filter_and_select_maanim_prompt"] 
+    prompt = filter_and_select_maanim_prompt
     full_prompt = prompt.format(
         documents=documents,
         user_budget_codes=user_budget_codes,
@@ -140,12 +162,13 @@ def filter_relevant_maanim(state: GraphState) -> GraphState:
     )
     
     response = invoke_llm(full_prompt)
-    response_data = clean_json(response)
+    print(f"&&&&&&&&response&&&&&&&&&{response}")
+    # response_data = clean_json(response)
     try:
-        parsed_data = json.loads(response_data)
+        parsed_data = json.loads(response)
         return {
             **state, 
-            "selected_maanim": parsed_data.get("maanim", []),
+            "selected_maanim": parsed_data.get("selected_maanim", []),
             "has_more": parsed_data.get("has_more", False)
         }
     except Exception as e:
@@ -156,32 +179,6 @@ def filter_relevant_maanim(state: GraphState) -> GraphState:
             "has_more": False
         }
 
-# todo:delete
-def select_top_maanim(state: GraphState) -> GraphState:
-    """שלב 2: בחירת עד 5 מענים הכי רלוונטיים"""
-    filtered_docs = state["filtered_docs"]
-    question = state["question"]
-    history = get_history_context(state)
-    
-    prompt = prompts["select_top_maanim_prompt"]  # פרומפט קצר וממוקד
-    full_prompt = prompt.format(
-        filtered_docs=filtered_docs,
-        question=question,
-        history=history
-    )
-    
-    response = invoke_llm(full_prompt)
-    selected_data = clean_json(response)
-    parsed_data = json.loads(selected_data)
-    print("top_maanim@@@@@@@@@@@@@@@@@@@@@")
-    print(parsed_data.get("maanim", []))
-    print(parsed_data.get("has_more", False))
-    return {
-        **state, 
-        "selected_maanim": parsed_data.get("maanim", []),
-        "has_more": parsed_data.get("has_more", False)
-    }
-
 def format_final_answer(state: GraphState) -> GraphState:
     """שלב 3: יצירת התשובה הסופית"""
     selected_maanim = state["selected_maanim"]
@@ -189,7 +186,28 @@ def format_final_answer(state: GraphState) -> GraphState:
     question = state["question"]
     history = get_history_context(state)
 
-    prompt = prompts["format_answer_prompt"]  # פרומפט קצר וממוקד
+    prompt = format_answer_prompt
+    full_prompt = prompt.format(
+        selected_maanim=selected_maanim,
+        has_more=has_more,
+        question=question,
+        history=history
+    )
+    
+    response = invoke_llm(full_prompt)
+    print("format_final_answer@@@@@@@@@@@@@@@@@@@@@@@@@@@@2")
+    print(response)
+    return {**state, "answer": response}
+
+def format_final_answer_details_search(state: GraphState) -> GraphState:
+    """שלב 3: יצירת התשובה הסופית"""
+    print("format_final_answer_details_search")
+    selected_maanim = state["retrieved_docs"]
+    has_more = "False"
+    question = state["question"]
+    history = get_history_context(state)
+
+    prompt = format_answer_details_search_prompt
     full_prompt = prompt.format(
         selected_maanim=selected_maanim,
         has_more=has_more,
@@ -204,20 +222,24 @@ def format_final_answer(state: GraphState) -> GraphState:
 
 
 
-# עדכון התהליך הראשי
-def generate_answer_improved(state: GraphState) -> GraphState:
-    """תהליך משופר ליצירת תשובה - 3 שלבים נפרדים"""
+def detect_search_type(state: GraphState) -> GraphState:
+    """שלב 2: זיהוי סוג החיפוש"""
+    user_query = state["question"]
+    chat_history = get_history_context(state) 
+
+    prompt = detect_search_type_prompt 
+    full_prompt = prompt.format(
+        user_query=user_query,
+        chat_history=chat_history
+    )
     
-    # שלב 1: סינון
-    state = filter_relevant_maanim(state)
-    
-    # שלב 2: בחירה
-    # state = select_top_maanim(state)
-    
-    # שלב 3: עיצוב התשובה
-    state = format_final_answer(state)
-    
-    return state
+    response = invoke_llm(full_prompt)
+    print("detect_search_type!!!@#$$")
+    print(response)
+    parsed_data = json.loads(response)
+    print(parsed_data)
+    return {**state, "intent": parsed_data.get("type","")}
+
 
 
 
